@@ -1,0 +1,9 @@
+[Unit]
+Description=Every 10 minutes: fix Immich images missing width/height
+
+[Timer]
+OnCalendar=*-*-* *:00/10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

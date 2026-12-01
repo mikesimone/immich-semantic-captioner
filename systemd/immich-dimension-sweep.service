@@ -1,0 +1,9 @@
+[Unit]
+Description=Re-read metadata for Immich images with no width/height (they display stretched)
+After=docker.service infisical-agent.service
+
+[Service]
+Type=oneshot
+User=msimone
+Group=msimone
+ExecStart=/bin/bash -c '/opt/captioner/immich-semantic-captioner/scripts/dimension_sweep.sh >> /home/msimone/captioner-diag/dimension_sweep.log 2>&1'
