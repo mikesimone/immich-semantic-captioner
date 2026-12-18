@@ -21,14 +21,11 @@ random.seed(1111)
 
 
 def album_assets_fallback(prefixes):
-    import json, urllib.request
     out = set()
     for a in c.immich_list_albums():
         if a["albumName"].startswith(prefixes):
-            body = json.dumps({"albumIds": [a["id"]], "type": "IMAGE", "size": 200}).encode()
-            req = urllib.request.Request(c.IMMICH_URL.rstrip("/") + "/api/search/metadata", data=body,
-                                         headers={"x-api-key": c.IMMICH_API_KEY, "Content-Type": "application/json"})
-            out.update(x["id"] for x in json.load(urllib.request.urlopen(req))["assets"]["items"])
+            flt = {"albumIds": {"all": [a["id"]]}, "type": {"eq": "IMAGE"}}
+            out.update(x["id"] for x in c.immich_search_metadata(flt, limit=200))
     return random.sample(sorted(out), min(N, len(out)))
 
 

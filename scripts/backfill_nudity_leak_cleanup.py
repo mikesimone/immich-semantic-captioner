@@ -22,6 +22,7 @@ import time
 
 sys.path.insert(0, "/app")
 from captioner import (  # noqa: E402
+    immich_search_metadata,
     IMMICH_URL,
     SLEEP_SECONDS,
     immich_headers,
@@ -36,26 +37,7 @@ PAGE_SIZE = 250
 
 
 def iter_captioned_assets():
-    page = 1
-    while True:
-        r = requests.post(
-            f"{IMMICH_URL}/api/search/metadata",
-            headers={**immich_headers(), "Content-Type": "application/json"},
-            json={"withExif": True, "page": page, "size": PAGE_SIZE},
-            timeout=60,
-        )
-        r.raise_for_status()
-        data = r.json().get("assets", {})
-        items = data.get("items", [])
-        if not items:
-            return
-        for item in items:
-            yield item
-        next_page_raw = data.get("nextPage")
-        if next_page_raw is None:
-            return
-        page = int(next_page_raw)
-        time.sleep(SLEEP_SECONDS)
+    yield from immich_search_metadata(None, with_exif=True, size=PAGE_SIZE, sleep=SLEEP_SECONDS)
 
 
 def main():

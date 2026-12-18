@@ -65,7 +65,7 @@ for aid, names in dogs.items():
     if len(samples) < 3:
         samples.append(new_cap[-140:])
     if args.apply:
-        r = requests.put(f"{C.IMMICH_URL}/api/assets/{aid}", headers={**C.immich_headers(), "Content-Type": "application/json"},
+        r = requests.patch(f"{C.IMMICH_URL}/api/assets/{aid}", headers={**C.immich_headers(), "Content-Type": "application/json"},
                          json={"description": C.compose_description(new_cap, gen)}, timeout=30)
         if r.status_code != 200:
             print("FAIL", aid, r.status_code, flush=True)

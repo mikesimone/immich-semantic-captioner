@@ -14,7 +14,7 @@ import sys
 import time
 
 sys.path.insert(0, "/app")
-from captioner import IMMICH_URL, immich_headers, immich_add_to_album, SLEEP_SECONDS  # noqa: E402
+from captioner import IMMICH_URL, immich_headers, immich_add_to_album, SLEEP_SECONDS, immich_search_metadata  # noqa: E402
 import requests
 
 ANTHRO_VIDEO = ("Anthro Video", "9d09367b-1416-4488-996d-6f4caca26ae1")
@@ -22,27 +22,7 @@ FURRY_STUFF = ("Furry Stuff", "b135f926-dd5b-4230-aa05-32bbdb2cf315")
 
 
 def album_assets(album_id):
-    out = []
-    page = 1
-    while True:
-        r = requests.post(
-            f"{IMMICH_URL}/api/search/metadata",
-            headers={**immich_headers(), "Content-Type": "application/json"},
-            json={"albumIds": [album_id], "page": page, "size": 500},
-            timeout=60,
-        )
-        r.raise_for_status()
-        data = r.json().get("assets", {})
-        items = data.get("items", [])
-        if not items:
-            break
-        out.extend(items)
-        nxt = data.get("nextPage")
-        if nxt is None:
-            break
-        page = int(nxt)
-        time.sleep(SLEEP_SECONDS)
-    return out
+    return list(immich_search_metadata({"albumIds": {"all": [album_id]}}, size=500, sleep=SLEEP_SECONDS))
 
 
 def is_animated(asset):

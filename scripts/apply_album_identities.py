@@ -55,6 +55,7 @@ from typing import List
 
 sys.path.insert(0, "/app")
 from captioner import (  # noqa: E402
+    immich_search_metadata,
     IMMICH_URL,
     SLEEP_SECONDS,
     DRY_RUN as CAPTIONER_DRY_RUN,
@@ -79,22 +80,8 @@ def _api(method: str, path: str, **kw):
 
 
 def album_assets(album_id: str) -> List[dict]:
-    out: List[dict] = []
-    page = 1
-    while True:
-        data = _api("POST", "/api/search/metadata",
-                    json={"albumIds": [album_id], "withExif": True, "page": page, "size": 250})
-        assets = data.get("assets", {})
-        items = assets.get("items", [])
-        if not items:
-            break
-        out.extend(items)
-        nxt = assets.get("nextPage")
-        if nxt is None:
-            break
-        page = int(nxt)
-        time.sleep(SLEEP_SECONDS)
-    return out
+    return list(immich_search_metadata({"albumIds": {"all": [album_id]}}, with_exif=True, size=250, sleep=SLEEP_SECONDS,
+                                       post=lambda path, body: _api("POST", path, json=body)))
 
 
 def name_present(name: str, text: str) -> bool:

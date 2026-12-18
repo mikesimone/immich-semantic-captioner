@@ -53,7 +53,7 @@ for r in json.load(sys.stdin):
     if new == desc:
         print("same", aid[:8], flush=True)
         continue
-    u = requests.put(f"{C.IMMICH_URL}/api/assets/{aid}", headers={**C.immich_headers(), "Content-Type": "application/json"},
+    u = requests.patch(f"{C.IMMICH_URL}/api/assets/{aid}", headers={**C.immich_headers(), "Content-Type": "application/json"},
                      json={"description": new}, timeout=30)
     print(u.status_code, aid[:8], new_cap.split(" | Breast")[0][:120], flush=True)
 json.dump(backup, open(args.backup, "w"))

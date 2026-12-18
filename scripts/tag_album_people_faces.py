@@ -93,6 +93,7 @@ from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, "/app")
 from captioner import (  # noqa: E402
+    immich_search_metadata,
     IMMICH_URL,
     SLEEP_SECONDS,
     DRY_RUN as CAPTIONER_DRY_RUN,
@@ -138,31 +139,14 @@ def find_person(name: str) -> dict:
 
 
 def album_assets(album_id: str) -> List[dict]:
-    """All assets in an album, via the paginated search API.
+    """All assets in an album, via the paginated metadata search (Immich 4.0 filter/cursor shape).
 
-    GET /api/albums/{id} does NOT carry an assets array on this Immich version (v3.2.0,
-    verified empirically -- the response has assetCount but no assets key at all), and the
-    album controller exposes no album-assets route, so the metadata search's albumIds
-    filter is the way to enumerate them.
+    GET /api/albums/{id} does NOT carry an assets array (verified empirically on v3.2.0 --
+    the response has assetCount but no assets key at all), and the album controller exposes no
+    album-assets route, so the metadata search's albumIds filter is the way to enumerate them.
     """
-    out: List[dict] = []
-    page = 1
-    while True:
-        data = _api("POST", "/api/search/metadata",
-                    json={"albumIds": [album_id], "page": page, "size": 250})
-        assets = data.get("assets", {})
-        items = assets.get("items", [])
-        if not items:
-            break
-        out.extend(items)
-        next_page = assets.get("nextPage")
-        if next_page is None:
-            break
-        # nextPage comes back as a string but "page" must be a number -- same quirk the
-        # main captioner's API scan works around.
-        page = int(next_page)
-        time.sleep(SLEEP_SECONDS)
-    return out
+    return list(immich_search_metadata({"albumIds": {"all": [album_id]}}, size=250, sleep=SLEEP_SECONDS,
+                                       post=lambda path, body: _api("POST", path, json=body)))
 
 
 def asset_faces(asset_id: str) -> List[dict]:

@@ -1129,7 +1129,7 @@ def immich_update_description(asset_id: str, caption: str) -> bool:
     if DRY_RUN:
         print(f"[dryrun] Would update desc {asset_id} => {caption}", flush=True)
         return True
-    r = requests.put(
+    r = requests.patch(
         url,
         headers={**immich_headers(), "Content-Type": "application/json"},
         data=json.dumps(payload),
@@ -1157,7 +1157,7 @@ def immich_set_date_taken_now(asset_id: str) -> None:
         print(f"[dryrun] Would set dateTaken {asset_id} => {now}", flush=True)
         return
     try:
-        r = requests.put(
+        r = requests.patch(
             f"{IMMICH_URL}/api/assets",
             headers={**immich_headers(), "Content-Type": "application/json"},
             data=json.dumps({"ids": [asset_id], "dateTimeOriginal": now}),
@@ -2089,7 +2089,7 @@ def immich_unarchive(asset_id: str) -> None:
     # independently settable (confirmed empirically: setting isArchived alone no-ops).
     try:
         url = f"{IMMICH_URL}/api/assets"
-        r = requests.put(
+        r = requests.patch(
             url,
             headers={**immich_headers(), "Content-Type": "application/json"},
             data=json.dumps({"ids": [asset_id], "visibility": "timeline"}),
@@ -2114,7 +2114,7 @@ def auto_archive(asset_id: str, reason: str) -> None:
 def immich_archive(asset_id: str) -> None:
     try:
         url = f"{IMMICH_URL}/api/assets"
-        r = requests.put(
+        r = requests.patch(
             url,
             headers={**immich_headers(), "Content-Type": "application/json"},
             data=json.dumps({"ids": [asset_id], "visibility": "archive"}),
@@ -2152,62 +2152,89 @@ def immich_album_id_by_name(name: str) -> Optional[str]:
     return None
 
 # ----------------------------
+# Immich 4.0 search pagination (shared with scripts/*.py, which import this module)
+# ----------------------------
+# Immich 4.0 deprecates every top-level filter on /api/search/metadata (albumIds, personIds,
+# type, make, page, ...) and the response's nextPage, and REJECTS a request that mixes them
+# with the new shape. The new shape is {"filter": {...}, "orderBy": {...}, "cursor": "..."}
+# and the response carries assets.nextCursor (null on the last page). Unlike the legacy
+# shape, the new one does NOT exclude trashed assets by default, so this helper adds
+# trashedAt == null unless the caller asks for trash. Translation used by callers:
+#   albumIds:[a] -> {"albumIds": {"all": [a]}}     personIds:[p] -> {"personIds": {"all": [p]}}
+#   type:"VIDEO" -> {"type": {"eq": "VIDEO"}}       make:"Meta"   -> {"make": {"eq": "Meta"}}
+def immich_search_metadata(filter: Optional[dict] = None, *, size: int = 1000,
+                           with_exif: bool = False, include_trashed: bool = False,
+                           order_by: Optional[dict] = None, limit: Optional[int] = None,
+                           sleep: float = 0.0, post: Optional[Callable] = None):
+    """Yield every asset matching `filter` (4.0 SearchFilter) via /api/search/metadata.
+
+    `limit` stops after that many assets (one request when limit <= size). `post(path, body)`
+    -> parsed JSON overrides the HTTP call; the default uses requests + IMMICH_URL.
+    """
+    flt = dict(filter or {})
+    if not include_trashed:
+        flt.setdefault("trashedAt", {"eq": None})
+    if limit is not None:
+        size = max(1, min(size, limit))
+    size = max(1, min(int(size), 1000))
+
+    if post is None:
+        def post(path, body):
+            r = requests.post(
+                f"{IMMICH_URL}{path}",
+                headers={**immich_headers(), "Content-Type": "application/json"},
+                json=body,
+                timeout=60,
+            )
+            r.raise_for_status()
+            return r.json()
+
+    cursor = None
+    yielded = 0
+    while True:
+        req = {"filter": flt, "size": size}
+        if with_exif:
+            req["withExif"] = True
+        if order_by:
+            req["orderBy"] = order_by
+        if cursor:
+            req["cursor"] = cursor
+        page = (post("/api/search/metadata", req) or {}).get("assets") or {}
+        for item in page.get("items") or []:
+            yield item
+            yielded += 1
+            if limit is not None and yielded >= limit:
+                return
+        cursor = page.get("nextCursor")
+        if not cursor:
+            return
+        if sleep:
+            time.sleep(sleep)
+
+
+# ----------------------------
 # API-only candidate fetch
 # ----------------------------
 def get_uncaptioned_candidates_api() -> List[Dict]:
     candidates = []
-    page = 1
     skipped_in_memory = set()  # In-memory skips for this run (no persistence)
 
-    while True:
-        try:
-            body = {
-                "withExif": True,
-                "page": page,
-                "size": BATCH_SIZE * 5,  # Larger page size for efficiency (adjust if rate-limited)
-            }
-            if API_ASSET_TYPE_FILTER:
-                body["type"] = API_ASSET_TYPE_FILTER
-            response = requests.post(
-                f"{IMMICH_URL}/api/search/metadata",
-                headers={"x-api-key": IMMICH_API_KEY, "Content-Type": "application/json"},
-                json=body,
-                timeout=30,
-            )
-            response.raise_for_status()
-            data = response.json()
-            # Current Immich API nests results under "assets", not top-level -- verified
-            # empirically against this server (not documented consistently across versions).
-            assets = data.get("assets", {})
-            items = assets.get("items", [])
-
-            if not items:
-                break
-
-            # nextPage comes back as a JSON string (e.g. "2"), but the request schema
-            # requires "page" to be a number -- passing the raw value straight back in
-            # fails validation with a 400. Verified empirically against this server.
-            next_page_raw = assets.get("nextPage")
-            next_page = int(next_page_raw) if next_page_raw is not None else None
-
-            for item in items:
-                asset_id = item.get("id")
-                if asset_id in skipped_in_memory:
-                    continue
-                exif = item.get("exifInfo", {})
-                desc = exif.get("description") if exif else None
-                if description_is_captionable(desc):
-                    candidates.append(item)
-                    print(f"[api-candidate] Found uncaptioned: {asset_id}", flush=True)
-
-            if next_page is None:
-                break
-
-            page = next_page
-            time.sleep(SLEEP_SECONDS)
-        except Exception as e:
-            print(f"[api-error] Pagination failed on page {page}: {e}", flush=True)
-            break
+    flt = {}
+    if API_ASSET_TYPE_FILTER:
+        flt["type"] = {"eq": API_ASSET_TYPE_FILTER}
+    try:
+        for item in immich_search_metadata(flt, with_exif=True, size=BATCH_SIZE * 5,
+                                           sleep=SLEEP_SECONDS):
+            asset_id = item.get("id")
+            if asset_id in skipped_in_memory:
+                continue
+            exif = item.get("exifInfo", {})
+            desc = exif.get("description") if exif else None
+            if description_is_captionable(desc):
+                candidates.append(item)
+                print(f"[api-candidate] Found uncaptioned: {asset_id}", flush=True)
+    except Exception as e:
+        print(f"[api-error] Pagination failed after {len(candidates)} candidates: {e}", flush=True)
 
     print(f"[api] Found {len(candidates)} uncaptioned assets via API scan", flush=True)
 

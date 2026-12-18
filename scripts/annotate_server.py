@@ -70,21 +70,21 @@ def album_id_by_name(name):
 
 
 def album_videos(album_id, album_name=""):
-    out, page = [], 1
+    # Immich 4.0 search shape: filter + cursor (top-level albumIds/type/page are rejected when
+    # mixed with it); trashedAt == null keeps the legacy "no trashed assets" default.
+    out, cursor = [], None
+    flt = {"albumIds": {"all": [album_id]}, "type": {"eq": "VIDEO"}, "trashedAt": {"eq": None}}
     while True:
-        d = immich("/api/search/metadata",
-                   {"albumIds": [album_id], "type": "VIDEO", "page": page, "size": 500}, "POST")
-        items = d.get("assets", {}).get("items", [])
-        if not items:
-            break
-        for a in items:
+        body = {"filter": flt, "size": 500}
+        if cursor:
+            body["cursor"] = cursor
+        page = immich("/api/search/metadata", body, "POST").get("assets", {})
+        for a in page.get("items", []):
             out.append({"id": a["id"], "name": a.get("originalFileName", a["id"]),
                         "duration_ms": a.get("duration"), "album": album_name})
-        nxt = d.get("assets", {}).get("nextPage")
-        if nxt is None:
-            break
-        page = int(nxt)
-    return out
+        cursor = page.get("nextCursor")
+        if not cursor:
+            return out
 
 
 VIDEOS = []

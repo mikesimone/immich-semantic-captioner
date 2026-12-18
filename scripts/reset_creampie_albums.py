@@ -22,6 +22,7 @@ import time
 
 sys.path.insert(0, "/app")
 from captioner import (  # noqa: E402
+    immich_search_metadata,
     IMMICH_URL, immich_headers, immich_remove_from_album, SLEEP_SECONDS,
 )
 import requests
@@ -32,33 +33,14 @@ CHUNK = 200
 
 
 def album_video_ids(album_id):
-    ids = []
-    page = 1
-    while True:
-        r = requests.post(
-            f"{IMMICH_URL}/api/search/metadata",
-            headers={**immich_headers(), "Content-Type": "application/json"},
-            json={"albumIds": [album_id], "type": "VIDEO", "page": page, "size": 500},
-            timeout=60,
-        )
-        r.raise_for_status()
-        data = r.json().get("assets", {})
-        items = data.get("items", [])
-        if not items:
-            break
-        ids.extend(a["id"] for a in items)
-        nxt = data.get("nextPage")
-        if nxt is None:
-            break
-        page = int(nxt)
-        time.sleep(SLEEP_SECONDS)
-    return ids
+    flt = {"albumIds": {"all": [album_id]}, "type": {"eq": "VIDEO"}}
+    return [a["id"] for a in immich_search_metadata(flt, size=500, sleep=SLEEP_SECONDS)]
 
 
 def bulk_put(ids, payload, label):
     for i in range(0, len(ids), CHUNK):
         chunk = ids[i:i + CHUNK]
-        r = requests.put(
+        r = requests.patch(
             f"{IMMICH_URL}/api/assets",
             headers={**immich_headers(), "Content-Type": "application/json"},
             json={"ids": chunk, **payload},

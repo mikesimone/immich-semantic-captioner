@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, "/app")
 from captioner import (  # noqa: E402
+    immich_search_metadata,
     IMMICH_URL,
     immich_headers,
     immich_set_date_taken_now,
@@ -40,16 +41,10 @@ N_PER_ALBUM = 2
 
 
 def get_album_videos(album_id: str, n: int):
-    # GET /api/albums/{id} doesn't return an "assets" array on this Immich version
-    # (verified empirically) -- use the metadata search endpoint's albumIds filter instead.
-    r = requests.post(
-        f"{IMMICH_URL}/api/search/metadata",
-        headers={**immich_headers(), "Content-Type": "application/json"},
-        json={"albumIds": [album_id], "type": "VIDEO", "size": n, "page": 1},
-        timeout=60,
-    )
-    r.raise_for_status()
-    return r.json().get("assets", {}).get("items", [])
+    # GET /api/albums/{id} doesn't return an "assets" array (verified empirically) -- use the
+    # metadata search's albumIds filter instead (Immich 4.0 filter shape, first n only).
+    flt = {"albumIds": {"all": [album_id]}, "type": {"eq": "VIDEO"}}
+    return list(immich_search_metadata(flt, limit=n))
 
 
 def mark_test_asset(asset_id: str) -> None:

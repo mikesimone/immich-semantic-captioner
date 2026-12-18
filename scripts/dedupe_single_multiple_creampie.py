@@ -8,7 +8,7 @@ import sys
 import time
 
 sys.path.insert(0, "/app")
-from captioner import IMMICH_URL, immich_headers, immich_remove_from_album, SLEEP_SECONDS  # noqa: E402
+from captioner import IMMICH_URL, immich_headers, immich_remove_from_album, SLEEP_SECONDS, immich_search_metadata  # noqa: E402
 import requests
 
 SINGLE_ALBUM_ID = "3a22144e-143c-4f43-a508-8b3f7fadbcb5"
@@ -16,27 +16,7 @@ MULTIPLE_ALBUM_ID = "e7479905-44b5-42ca-86d0-aaf8fb7c36e3"
 
 
 def get_album_asset_ids(album_id: str):
-    ids = []
-    page = 1
-    while True:
-        r = requests.post(
-            f"{IMMICH_URL}/api/search/metadata",
-            headers={**immich_headers(), "Content-Type": "application/json"},
-            json={"albumIds": [album_id], "page": page, "size": 500},
-            timeout=60,
-        )
-        r.raise_for_status()
-        data = r.json().get("assets", {})
-        items = data.get("items", [])
-        if not items:
-            break
-        ids.extend(a["id"] for a in items)
-        next_page_raw = data.get("nextPage")
-        if next_page_raw is None:
-            break
-        page = int(next_page_raw)
-        time.sleep(SLEEP_SECONDS)
-    return set(ids)
+    return {a["id"] for a in immich_search_metadata({"albumIds": {"all": [album_id]}}, size=500, sleep=SLEEP_SECONDS)}
 
 
 def main():

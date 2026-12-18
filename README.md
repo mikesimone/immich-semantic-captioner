@@ -340,6 +340,8 @@ No guessing. No heuristics.
 
 By default, `USE_API_ONLY=true` — the tool scans for uncaptioned assets using paginated calls to Immich's `/search/metadata` endpoint (with `with_exif=true`).
 
+The scan uses Immich 4.0's search shape (`filter` + `cursor`, with `trashedAt == null` so trashed assets stay excluded) through `immich_search_metadata()` in `captioner/captioner.py`; the scripts in `scripts/` use the same helper. Asset updates go through `PATCH /api/assets` (PUT is deprecated in 4.0 and dropped in v5).
+
 This is fully supported by Immich, requires no DB credentials, and avoids any risk from direct database access.
 
 Trade-off: Slower on very large libraries (full pagination through all assets), but safe and future-proof.

@@ -18,44 +18,24 @@ import sys
 import time
 
 sys.path.insert(0, "/app")
-from captioner import IMMICH_URL, immich_headers, immich_list_albums, SLEEP_SECONDS  # noqa: E402
+from captioner import IMMICH_URL, immich_headers, immich_list_albums, SLEEP_SECONDS, immich_search_metadata  # noqa: E402
 import requests
 
 CHUNK_SIZE = 200
 
 
 def get_album_asset_ids(album_id: str, asset_type: str = None):
-    ids = []
-    page = 1
-    while True:
-        body = {"albumIds": [album_id], "page": page, "size": 500}
-        if asset_type:
-            body["type"] = asset_type
-        r = requests.post(
-            f"{IMMICH_URL}/api/search/metadata",
-            headers={**immich_headers(), "Content-Type": "application/json"},
-            json=body,
-            timeout=60,
-        )
-        r.raise_for_status()
-        data = r.json().get("assets", {})
-        items = data.get("items", [])
-        if not items:
-            break
-        ids.extend(a["id"] for a in items)
-        next_page_raw = data.get("nextPage")
-        if next_page_raw is None:
-            break
-        page = int(next_page_raw)
-        time.sleep(SLEEP_SECONDS)
-    return ids
+    flt = {"albumIds": {"all": [album_id]}}
+    if asset_type:
+        flt["type"] = {"eq": asset_type}
+    return [a["id"] for a in immich_search_metadata(flt, size=500, sleep=SLEEP_SECONDS)]
 
 
 def clear_descriptions(asset_ids):
     ids = list(asset_ids)
     for i in range(0, len(ids), CHUNK_SIZE):
         chunk = ids[i:i + CHUNK_SIZE]
-        r = requests.put(
+        r = requests.patch(
             f"{IMMICH_URL}/api/assets",
             headers={**immich_headers(), "Content-Type": "application/json"},
             json={"ids": chunk, "description": ""},
